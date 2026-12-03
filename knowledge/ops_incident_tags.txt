@@ -1,0 +1,2 @@
+告警标签标准化规范
+每条监控告警必须携带tenant_id、service_id、cluster_code与severity字段，确保自动关联Runbook与服务树。

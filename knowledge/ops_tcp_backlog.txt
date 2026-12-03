@@ -1,0 +1,2 @@
+Linux内核网络调优基线
+高并发网关容器宿主机需调优somaxconn与tcp_max_syn_backlog，防止突发建连队列溢出丢包。

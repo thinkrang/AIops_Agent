@@ -1,0 +1,4 @@
+容器OOMKilled频繁重启Runbook
+
+1. Pod在10分钟内因OOMKilled重启超过3次时，优先执行版本回滚或临时调高Memory Limit。
+2. 排查堆转储（Heap Dump）前需申请临时只读诊断权限。

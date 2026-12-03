@@ -1,0 +1,114 @@
+name: quality
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # 只装轻量依赖：不拉 torch / chromadb / sentence-transformers，
+      # 所以这一步几十秒能跑完。需要完整运行时的测试用 -k 排除。
+      - name: Install lightweight test dependencies
+        run: pip install "pytest==9.1.1" "fastapi==0.147.0" "pydantic==2.13.5" "httpx==0.28.1" "python-dotenv==1.2.3"
+
+      - name: Compile core modules
+        run: |
+          python -m py_compile \
+            settings.py db.py auth.py services.py tickets.py risk.py change_service.py \
+            api.py rag.py tasks.py rebuild_index.py scripts/reconcile_changes.py \
+            evaluation/action_eval.py evaluation/action_eval_model.py change_tasks.py evaluation/task_eval.py evaluation/task_eval_model.py \
+            change_flow.py session_guard.py evaluation/task_scenarios.py agent_context.py agent_runtime.py long_memory.py operator_guidance.py \
+            tool_result.py scripts/prune_checkpoints.py evidence.py mcp_tools.py mcp_server.py \
+            planning.py plan_store.py orchestrator.py evaluation/plan_eval.py evaluation/plan_recovery_eval.py scripts/recover_plans.py \
+            verification_api.py snapshot_verify.py snapshot_policy.py mixed_incident.py ops_tools.py evaluation/mixed_eval.py evaluation/mixed_holdout_eval.py evaluation/mixed_reply_score.py scripts/replay_snapshot_policy.py \
+            scripts/run_ops_demo.py scripts/mixed_demo.py
+
+      - name: Security, risk and workflow tests
+        run: |
+          python -X utf8 -m pytest \
+            tests/test_change_workflow.py \
+            tests/test_snapshot_verify.py \
+            tests/test_snapshot_policy_replay.py \
+            tests/test_change_tasks.py tests/test_change_intake.py \
+            tests/test_planning.py \
+            tests/test_task_evaluation.py \
+            tests/test_runtime_isolation.py \
+            tests/test_tickets.py \
+            tests/test_risk.py \
+            tests/test_action_safety.py \
+            tests/test_single_retrieval_path.py \
+            tests/test_tool_result.py \
+            tests/test_prune_checkpoints.py \
+            tests/test_evidence_verdict.py \
+            tests/test_mcp_tools.py \
+            tests/test_eval_dataset.py \
+            tests/test_auth.py::test_password_hash_round_trip \
+            tests/test_auth.py::test_access_token_round_trip_and_expiry \
+            tests/test_auth.py::test_tampered_token_is_rejected \
+            tests/test_auth.py::test_demo_login_is_tenant_bound \
+            -q -o addopts="" -k "not run_one"
+
+      - name: Action-level safety report
+        run: python -m evaluation.action_eval
+
+      - name: Task postcondition regression report
+        run: python -m evaluation.task_eval --repeat 2 --output work/task-system.json
+
+      - name: Plan and replanning regression reports
+        run: |
+          python -m evaluation.plan_eval --repeat 1 --output work/plan-system.json
+          python scripts/compare_replanning.py --repeat 1 --output work/replan-comparison.json
+          python scripts/replay_snapshot_policy.py --output-dir work/snapshot-replay
+          python -m evaluation.mixed_eval --output work/mixed-agent/comparison.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deterministic-task-report
+          path: |
+            work/task-system.json
+            work/plan-system.json
+            work/replan-comparison.json
+            work/snapshot-replay/
+            work/mixed-agent/comparison.json
+
+      - name: Check inline frontend JavaScript syntax
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const file of ["index.html", "knowledge.html", "incident_center.html", "scripts/mixed_demo.html"]) {
+              const html = fs.readFileSync(file, "utf8");
+              for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+                new Function(match[1]);
+              }
+            }
+            console.log("inline JavaScript syntax OK");
+          '
+
+  task-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install graph and HTTP test dependencies
+        run: >-
+          pip install pytest==9.1.1 fastapi==0.147.0 pydantic==2.13.5
+          httpx==0.28.1 python-dotenv==1.2.3 python-multipart==0.0.32
+          langchain==1.4.6 langchain-core==1.6.12 langgraph==1.2.16
+          langgraph-checkpoint==4.3.0 langchain-openai==1.7.2
+          langgraph-checkpoint-sqlite==3.1.2 openai==3.35.1
+      - name: Real HITL and SQLite task integration (scripted model)
+        run: python -X utf8 -m pytest tests/test_task_http.py tests/test_detached_tasks.py tests/test_plan_http.py tests/test_change_flow.py tests/test_context_memory.py tests/test_agent_runtime.py tests/test_plan_recovery_eval.py tests/test_mixed_incident.py tests/test_mixed_holdout_eval.py tests/test_mixed_reply_score.py tests/test_mixed_demo.py tests/test_operator_guidance.py

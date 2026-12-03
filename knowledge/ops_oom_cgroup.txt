@@ -1,0 +1,2 @@
+容器内存Cgroup限制说明
+Java/Go/Python服务需显式配置堆内存或GC目标上限低于容器Memory Limit的80%，预留PageCache与栈空间。

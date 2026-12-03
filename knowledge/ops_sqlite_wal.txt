@@ -1,0 +1,2 @@
+轻量持久化WAL并发配置说明
+单机嵌入式SQLite服务必须开启WAL模式与busy_timeout，并通过独立keeper连接钉住shm文件避免首写竞争。

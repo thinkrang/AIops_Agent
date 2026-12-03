@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>应急快照核验 · ChangeOps Guard</title>
+  <style>
+    :root { color-scheme: light dark; --accent: #276e62; --line: color-mix(in srgb, CanvasText 16%, Canvas); }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; font: 15px/1.6 system-ui, sans-serif; }
+    main { margin: auto; max-width: 900px; padding: 24px clamp(16px, 5vw, 38px) 56px; }
+    header, .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 30px; margin: 18px 0 8px; }
+    h2 { font-size: 19px; margin: 0 0 10px; }
+    h3 { font-size: 16px; margin: 8px 0; }
+    p { margin: 8px 0; overflow-wrap: anywhere; }
+    section { border: 1px solid var(--line); border-radius: 12px; margin-top: 16px; padding: 18px; }
+    label { display: block; font-weight: 600; margin: 8px 0 4px; }
+    button, select, textarea { font: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; }
+    select, textarea { width: 100%; }
+    textarea { resize: vertical; min-height: 75px; }
+    button { cursor: pointer; margin: 6px 6px 0 0; }
+    button:disabled { cursor: wait; opacity: .65; }
+    .primary { background: var(--accent); color: white; border-color: var(--accent); }
+    .entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    article { border-bottom: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
+    #notice { min-height: 24px; margin: 6px 0; }
+    ul { padding-left: 20px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <header><a href="/">← ChangeOps Guard 工作台</a><span id="account"></span></header>
+  <h1>应急快照双边核验台</h1>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="apply" hidden>
+    <h2>发起监控与 CMDB 现场核验</h2>
+    <form id="submit">
+      <label for="incident">我的告警事件</label>
+      <select id="incident" required></select>
+      <label for="cluster">目标集群可用区</label>
+      <select id="cluster"></select>
+      <label for="observed">现场观测时间（北京时间，选填）</label>
+      <input id="observed" type="datetime-local">
+      <button id="check" type="button">检查可用区与维护窗口</button>
+      <div id="preview"></div>
+      <label for="claim">核验说明</label>
+      <textarea id="claim" required maxlength="500" placeholder="例如：监控仍报 5xx 抖动，但 CMDB 显示热修复版本尚未推送至华东可用区。"></textarea>
+      <button class="primary" type="submit">确认提交核验单</button>
+    </form>
+  </section>
+  <section id="lists" hidden>
+    <div class="row"><h2>核验单列表</h2><button id="refresh" type="button">刷新</button></div>
+    <div class="entries">
+      <div><h3>我提交的核验</h3><div id="mine"></div></div>
+      <div id="queue" hidden><h3>待 SRE 复核</h3><div id="queued"></div></div>
+    </div>
+  </section>
+  <section id="case" hidden>
+    <div class="row"><h2 id="caseTitle">核验详情</h2><button id="close" type="button">关闭详情</button></div>
+    <div id="caseBody"></div>
+    <form id="review" hidden>
+      <h3>SRE 人工复核</h3>
+      <button id="recheck" type="button">重新拉取现场证据</button>
+      <label for="outcome">复核结论</label>
+      <select id="outcome" required>
+        <option value="">请选择结论</option>
+        <option value="eligible_to_rollback">确认需紧急回滚</option>
+        <option value="self_healed_supported">确认已恢复自愈</option>
+        <option value="insufficient_evidence">证据不足待观察</option>
+      </select>
+      <label for="note">复核依据（发起人可见）</label>
+      <textarea id="note" required maxlength="500"></textarea>
+      <button class="primary" type="submit">提交复核结论</button>
+    </form>
+  </section>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+  const localTime = value => new Date(value).toLocaleString("zh-CN", {timeZone: "Asia/Shanghai"});
+  const statuses = {pending_review: "待 SRE 复核", pending_recheck: "CMDB 新流水已到，待重新复核", resolved: "已出复核结论"};
+  const conclusions = {eligible_to_rollback: "确认需紧急回滚", self_healed_supported: "确认已恢复自愈", insufficient_evidence: "证据不足待观察"};
+  const reasons = {
+    degraded_and_actionable: "监控与 CMDB 均显示服务仍异常，处于可回滚窗口内。",
+    matching_recovery: "监控与 CMDB 恢复流水一致。如有异议，可提交 SRE 人工复核。",
+    missing_source: "监控快照或 CMDB 部署记录缺失，需要人工复核。",
+    status_mismatch: "监控快照与 CMDB 状态不一致，需要人工复核。",
+    recovery_reference_mismatch: "双边恢复部署流水号不一致，需要人工复核。",
+    recovery_time_mismatch: "双边恢复时间偏差超出容差范围，需要人工复核。",
+    window_expired: "告警处置窗口已过，需要人工确认后续策略。",
+    unknown_policy: "暂未找到适用 SLA 策略，需要人工复核。",
+    inconsistent_record: "恢复状态与部署流水号不一致，需要人工复核。",
+    invalid_timestamp: "记录时间无法核验，需要人工复核。",
+    unexpected_status: "当前现场状态需要人工复核。",
+  };
+  const clusterSteps = {
+    choose_cluster: "选择可用区，我可以核对当前集群的维护窗口与审批要求。",
+    verify_cluster_terms: "暂时查不到集群维护窗口规则，请先向值班 SRE 核实。",
+    change_cluster: "该可用区不在告警波及范围内，可以核对其他可用区。",
+    change_time: "观测时间不在允许维护时段内，请注意业务高峰风险。",
+    confirm_maintenance: "该可用区要求维护窗口确认，当前时段未查到已确认的维护单。",
+    eligible_at_cluster: "按集群窗口和快照状态，可携带当前现场记录提交应急核验。",
+    check_expired_window: "该时点已超过应急处置窗口，可提交核验单人工确认。",
+    submit_verification: "双边现场记录存在差异，可携带核对结果提交人工复核。",
+    review_recovery: "双边均显示已恢复自愈。若实际业务仍异常，可提交人工复核。",
+  };
+  const eventNames = {case_submitted: "提交核验", evidence_refreshed: "刷新现场证据", review_resolved: "SRE 复核完成",
+    cmdb_evidence_rechecked: "收到 CMDB 新流水，已自动重算现场"};
+  let user, current, checkedCluster, sequence = 0, clusterSequence = 0;
+
+  async function api(path, body) {
+    const token = localStorage.getItem("ops_access_token");
+    if (!token) throw new Error("请先返回 ChangeOps Guard 工作台登录。");
+    const headers = { Authorization: "Bearer " + token };
+    if (body) headers["Content-Type"] = "application/json";
+    const res = await fetch(path, {method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined});
+    const data = await res.json();
+    if (res.status === 401) throw new Error("登录已过期，请返回工作台重新登录。");
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "提交失败，请检查输入。");
+    return data;
+  }
+
+  function append(parent, tag, text) {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    parent.append(item);
+    return item;
+  }
+
+  function renderEvidence(parent, assessment) {
+    append(parent, "p", reasons[assessment.reason_code] || "请查看复核结论。");
+    append(parent, "p", "适用 SLA 策略 " + assessment.incident.policy_version);
+    const list = document.createElement("ul");
+    for (const source of ["monitoring", "cmdb"]) {
+      const record = assessment.evidence.find(e => e.source === source);
+      const name = source === "monitoring" ? "监控告警" : "CMDB 发布流水";
+      const status = record && {degraded: "异常中", recovered: "已恢复"}[record.status];
+      const details = record ? [status || "状态待核实", record.record_id, record.deploy_ref,
+        record.recovered_at && localTime(record.recovered_at)].filter(Boolean).join(" · ") : "暂无记录";
+      append(list, "li", name + " · " + details);
+    }
+    parent.append(list);
+  }
+
+  function renderCluster(parent, cluster) {
+    append(parent, "p", clusterSteps[cluster.next_step]);
+    const item = cluster.clusters.find(s => s.code === cluster.cluster_code);
+    if (cluster.cluster_code) {
+      append(parent, "p", (item?.name || "其他可用区") + " · " + localTime(cluster.observed_at));
+    }
+    if (cluster.maintenance_window) append(parent, "p", "已匹配维护单 · " + cluster.maintenance_window.window_id);
+    if (cluster.clusters.length) {
+      append(parent, "p", "可用区与允许操作时段（北京时间）");
+      for (const c of cluster.clusters) {
+        append(parent, "p", c.name + " · " + c.window + (c.approval_required ? " · 需维护审批" : ""));
+      }
+    }
+  }
+
+  function renderList(parent, items) {
+    parent.replaceChildren();
+    if (!items.length) append(parent, "p", "暂无核验单");
+    for (const item of items) {
+      const row = append(parent, "article", "");
+      append(row, "p", item.incident_id + " · " + item.assessment.incident.title + " · " + statuses[item.status]);
+      const open = append(row, "button", "查看详情");
+      open.onclick = () => run(open, () => openCase(item.id));
+    }
+  }
+
+  async function loadLists() {
+    const [mine, queue] = await Promise.all([api("/verifications"),
+      user.roles.includes("approver") ? api("/verifications?queue=true") : Promise.resolve(null)]);
+    renderList(el("mine"), mine.cases);
+    if (queue) renderList(el("queued"), queue.cases);
+    el("queue").hidden = !queue;
+    el("lists").hidden = false;
+  }
+
+  async function openCase(id, {reset = true} = {}) {
+    const request = ++sequence;
+    const item = await api("/verifications/" + encodeURIComponent(id));
+    if (request !== sequence) return;
+    current = item;
+    el("caseTitle").textContent = item.incident_id + " · " + item.assessment.incident.title;
+    const body = el("caseBody");
+    body.replaceChildren();
+    append(body, "p", statuses[item.status] + (item.status === "resolved" ? " · " + conclusions[item.outcome] : ""));
+    append(body, "p", item.claim);
+    const submittedCluster = item.events[0]?.detail.cluster;
+    if (submittedCluster) {
+      const matched = submittedCluster.clusters.find(s => s.code === submittedCluster.cluster_code);
+      append(body, "p", "提交时的可用区信息 · " + (matched?.name || "其他可用区") +
+        " · " + localTime(submittedCluster.observed_at));
+      if (submittedCluster.maintenance_window) append(body, "p", "维护窗口 · " + submittedCluster.maintenance_window.window_id);
+    }
+    renderEvidence(body, item.assessment);
+    if (item.status === "resolved" && item.outcome === "eligible_to_rollback") append(body, "p", "复核支持紧急回滚，请返回工作台发起对应服务回滚单。");
+    if (item.status === "pending_recheck") {
+      const previous = [...item.events].reverse().find(event => event.detail.previous_resolution)?.detail.previous_resolution;
+      if (previous?.outcome) append(body, "p", "上次结论 · " + conclusions[previous.outcome]);
+      if (previous?.resolution_note) append(body, "p", "上次复核依据 · " + previous.resolution_note);
+    }
+    if (item.resolution_note) append(body, "p", "复核依据 · " + item.resolution_note);
+    append(body, "h3", "审计记录");
+    const list = document.createElement("ul");
+    for (const event of item.events) {
+      append(list, "li", localTime(event.created_at) + " · " + eventNames[event.kind]);
+    }
+    body.append(list);
+    if (reset) el("review").reset();
+    el("review").hidden = item.status === "resolved" || item.owner_id === user.username || !user.roles.includes("approver");
+    el("case").hidden = false;
+  }
+
+  async function run(button, action) {
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    el("notice").textContent = "";
+    try { await action(); }
+    catch (err) { el("notice").textContent = err.message; }
+    finally { if (button) button.disabled = false; }
+  }
+
+  function clearCluster() {
+    clusterSequence++;
+    checkedCluster = null;
+    el("preview").replaceChildren();
+  }
+
+  function clusterPath(incidentId) {
+    return "/incidents/" + encodeURIComponent(incidentId) + "/cluster-check";
+  }
+
+  async function loadClusters(preselect = "") {
+    clearCluster();
+    const ticket = ++clusterSequence;
+    el("cluster").replaceChildren();
+    const unknown = append(el("cluster"), "option", "暂未选择可用区");
+    unknown.value = "";
+    const data = await api(clusterPath(el("incident").value));
+    if (ticket !== clusterSequence) return;
+    for (const item of [...data.cluster.clusters, {code: "OTHER", name: "其他可用区"}]) {
+      append(el("cluster"), "option", item.name).value = item.code;
+    }
+    if ([...el("cluster").options].some(option => option.value === preselect)) el("cluster").value = preselect;
+  }
+
+  async function checkCluster() {
+    const ticket = ++clusterSequence;
+    const params = new URLSearchParams();
+    if (el("cluster").value) params.set("cluster_code", el("cluster").value);
+    if (el("observed").value) params.set("observed_at", el("observed").value + "+08:00");
+    const data = await api(clusterPath(el("incident").value) + "?" + params);
+    if (ticket !== clusterSequence) return false;
+    checkedCluster = data.cluster;
+    el("preview").replaceChildren();
+    renderCluster(el("preview"), data.cluster);
+    renderEvidence(el("preview"), data);
+    return true;
+  }
+
+  el("incident").onchange = () => run(null, () => loadClusters());
+  el("cluster").onchange = clearCluster;
+  el("observed").oninput = clearCluster;
+  el("check").onclick = () => run(el("check"), checkCluster);
+  el("submit").onsubmit = event => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      if (el("observed").value && !el("cluster").value) throw new Error("请选择可用区，或选「其他可用区」。");
+      if (el("cluster").value && !checkedCluster) {
+        if (await checkCluster()) el("notice").textContent = "请核对可用区信息与现场快照，再确认提交。";
+        return;
+      }
+      const body = {incident_id: el("incident").value, claim: el("claim").value};
+      if (checkedCluster?.cluster_code) {
+        body.cluster_code = checkedCluster.cluster_code;
+        body.observed_at = checkedCluster.observed_at;
+      }
+      const item = await api("/verifications", body);
+      el("claim").value = "";
+      await openCase(item.id);
+      await loadLists();
+    });
+  };
+  el("review").onsubmit = event => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const {id, revision} = current;
+      await api("/verifications/" + id + "/decision",
+        {expected_revision: revision, outcome: el("outcome").value, note: el("note").value});
+      if (current?.id === id) await openCase(id);
+      await loadLists();
+    });
+  };
+  el("recheck").onclick = () => run(el("recheck"), async () => {
+    const {id, revision} = current;
+    await api("/verifications/" + id + "/recheck", {expected_revision: revision});
+    if (current?.id === id) await openCase(id, {reset: false});
+    el("notice").textContent = "已重新拉取现场证据。";
+  });
+  el("refresh").onclick = () => run(el("refresh"), async () => {
+    await loadLists();
+    if (current) await openCase(current.id, {reset: false});
+  });
+  el("close").onclick = () => { sequence++; current = null; el("case").hidden = true; };
+
+  run(null, async () => {
+    user = await api("/auth/me");
+    el("account").textContent = user.display_name + " · " + user.tenant_id;
+    const {incidents} = await api("/incidents");
+    for (const item of incidents) {
+      const option = append(el("incident"), "option", item.incident_id + " · " + item.title);
+      option.value = item.incident_id;
+    }
+    el("apply").hidden = incidents.length === 0;
+    if (incidents.length) {
+      const params = new URLSearchParams(location.search);
+      const selected = incidents.some(item => item.incident_id === params.get("incident"));
+      if (selected) el("incident").value = params.get("incident");
+      if (selected && params.has("observed")) {
+        const date = new Date(params.get("observed"));
+        if (Number.isFinite(date.getTime())) {
+          const local = new Date(date.getTime() + 8 * 60 * 60000);
+          el("observed").value = local.toISOString().slice(0, 16);
+        }
+      }
+      await loadClusters(selected ? params.get("cluster") || "" : "");
+      if (selected) await checkCluster();
+    }
+    await loadLists();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+CMDB部署事件回调与乐观锁规范
+
+1. CMDB部署流水通过HMAC-SHA256签名推送至webhook端点。
+2. 事件严格按source_version单调递增应用，低版本乱序事件会被标记为ignored_old_version并忽略。
+3. 收到高版本新证据后，系统自动将已解决的核验单回退为pending_recheck。

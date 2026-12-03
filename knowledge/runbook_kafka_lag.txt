@@ -1,0 +1,4 @@
+Kafka消费积压处置Runbook
+
+1. 消费Lag持续增长超过50万条时，可通过scale_out增加消费者Pod数量（不超过分区Partition总数）。
+2. 若存在毒丸消息阻塞分区，需在工单中注明skip_offset原因后交由SRE处置。

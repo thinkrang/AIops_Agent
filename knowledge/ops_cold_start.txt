@@ -1,0 +1,2 @@
+本地Embedding模型离线加载规范
+推理节点预缓存bge-small-zh-v1.5并在启动导入前设置HF_HUB_OFFLINE=1，避免外网校验超时拖慢启动。

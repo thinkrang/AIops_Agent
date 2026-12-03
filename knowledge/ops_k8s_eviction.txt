@@ -1,0 +1,2 @@
+节点资源驱逐阈值配置
+Kubelet配置memory.available<500Mi与nodefs.available<10%触发Pod驱逐，优先保留P0核心服务。

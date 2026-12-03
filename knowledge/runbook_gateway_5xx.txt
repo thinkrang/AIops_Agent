@@ -1,0 +1,4 @@
+API网关5xx突增处置Runbook
+
+1. 上游返回502/504比例超过1%持续2分钟时，先比对monitoring快照与CMDB最近1小时发布记录。
+2. 若确认由新版本引入，立即提交rollback回滚至prev_version。

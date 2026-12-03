@@ -1,0 +1,2 @@
+IDE MCP运维工具接入规范
+研发可在支持MCP协议的IDE或CLI中配置Bearer Token接入ChangeOps工具集，写操作仅创建待审批工单。

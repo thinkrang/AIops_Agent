@@ -1,0 +1,2 @@
+容器存活与就绪探针配置标准
+所有微服务必须配置/health（liveness）与/ready（readiness）探针，避免依赖未初始化完成即接入线上流量。

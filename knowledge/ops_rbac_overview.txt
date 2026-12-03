@@ -1,0 +1,2 @@
+平台RBAC角色权限矩阵
+平台角色分为operator（发起与自确认低危变更）、approver（四眼复核高危单）、knowledge_admin（维护Runbook）与admin（全局管理员）。

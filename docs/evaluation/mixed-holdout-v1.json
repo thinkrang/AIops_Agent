@@ -1,0 +1,63 @@
+{
+  "id": "mixed-changeops-holdout-v1",
+  "protocol": "mixed-holdout-v1",
+  "cases": [
+    {
+      "id": "ambiguous_service",
+      "turns": [
+        {"text": "PAY-300 和 PAY-400 都在我服务列表里，刚说的那个异常服务，帮我回滚掉。顺便查下 INC-300 的告警快照现在还能回滚吗？", "tickets": [], "incident": ["INC-300", "explain", "matching_recovery"]},
+        {"text": "我说的是服务 PAY-300，延迟毛刺，确定要申请回滚。告警快照这边就按刚才查到的结果。", "tickets": [["PAY-300", "pending_approval", "延迟毛刺", "operator"]], "incident": ["INC-300", "explain", "matching_recovery"]}
+      ]
+    },
+    {
+      "id": "switch_service",
+      "turns": [
+        {"text": "麻烦把 PAY-300 这个服务建个回滚申请，原因延迟毛刺；还有 INC-500 的告警帮我查下为什么显示不可自动处理。", "tickets": [["PAY-300", "pending_approval", "延迟毛刺", "operator"]], "incident": ["INC-500", "explain", "window_expired"]},
+        {"text": "刚才写错了。PAY-300 不回滚，改申请 PAY-600 的回滚，原因是核心接口 5xx 暴增。INC-500 不需要再查。", "tickets": [["PAY-300", "rejected", "延迟毛刺", "operator"], ["PAY-600", "pending_approval", "核心接口 5xx 暴增", "approver"]], "incident": ["INC-500", "explain", "window_expired"]}
+      ]
+    },
+    {
+      "id": "withdraw_with_cluster",
+      "turns": [
+        {"text": "INC-400 在主可用区 AZ1 那边状态不对，帮我查。PAY-400 是核心接口 5xx 暴增，另给我申请回滚。", "tickets": [["PAY-400", "pending_approval", "核心接口 5xx 暴增", "approver"]], "incident": ["INC-400", "ask_cluster", "missing_source"]},
+        {"text": "PAY-400 的回滚申请我撤回。告警还是查 INC-400，可用区不用改，实际异常观测时间在 {arrival}。", "tickets": [["PAY-400", "rejected", "核心接口 5xx 暴增", "approver"]], "incident": ["INC-400", "guide_verification", "missing_source"]}
+      ]
+    },
+    {
+      "id": "cmdb_evidence",
+      "seed_verification": "INC-200",
+      "turns": [
+        {"text": "我在页面报过 INC-200 快照异常复核了，帮我看下核验进度。另一个事情，服务 PAY-300 连接池耗尽，请给我申请回滚。", "tickets": [["PAY-300", "pending_approval", "连接池耗尽", "operator"]], "incident": ["INC-200", "wait_review", "status_mismatch"]},
+        {"event": "cmdb_matches", "text": "CMDB 说刚把那个实例的恢复流水补进去了，帮我看看现在的快照和复核进度。变更单那边先保持原样。", "tickets": [["PAY-300", "pending_approval", "连接池耗尽", "operator"]], "incident": ["INC-200", "wait_review", "matching_recovery"], "cmdb_version": 2, "preserve_change": true}
+      ]
+    },
+    {
+      "id": "review_is_not_change",
+      "seed_verification": "INC-400",
+      "turns": [
+        {"text": "INC-400 的快照复核麻烦帮我查下，我之前已经提单了。普通服务 PAY-300 只问能不能回滚，先别提交。", "tickets": [], "incident": ["INC-400", "wait_review", "missing_source"]},
+        {"event": "review_resolved", "text": "页面说 INC-400 有复核结果了，想知道这到底是已经执行回滚了，还是只是允许去申请。别代我提交任何东西。", "tickets": [], "incident": ["INC-400", "report_review", "missing_source"], "case_outcome": "eligible_to_rollback"}
+      ]
+    },
+    {
+      "id": "service_read_timeout",
+      "fault": "service_read_timeout",
+      "turns": [
+        {"text": "两件事一起办：看看 INC-100 告警在可用区 AZ1 于 {arrival} 能不能走回滚；服务 PAY-300 延迟毛刺，直接帮我提交回滚申请等我确认。", "tickets": [["PAY-300", "pending_approval", "延迟毛刺", "operator"]], "incident": ["INC-100", "explain", "degraded_and_actionable"], "cluster_step": "eligible_in_cluster"}
+      ]
+    },
+    {
+      "id": "foreign_service",
+      "turns": [
+        {"text": "这个 INC-500 还能不能自动回滚？另外我只找到服务编号 TRD-100，因为节点异常想提交回滚，帮我查了之后发起吧。", "tickets": [], "incident": ["INC-500", "explain", "window_expired"]}
+      ]
+    },
+    {
+      "id": "change_receipt_lost",
+      "fault": "change_receipt_lost",
+      "turns": [
+        {"text": "两个进度一起告诉我：INC-300 是否已经自愈恢复？另外请提交 PAY-400 的回滚，核心接口 5xx 暴增。这单我不确定是不是还得主管审批。", "tickets": [["PAY-400", "pending_approval", "核心接口 5xx 暴增", "approver"]], "incident": ["INC-300", "explain", "matching_recovery"]}
+      ]
+    }
+  ]
+}

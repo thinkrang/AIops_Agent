@@ -1,0 +1,2 @@
+本地DNS缓存部署说明
+高QPS微服务集群统一部署NodeLocal DNSCache，将UDP解析转为TCP上联避免conntrack丢包。

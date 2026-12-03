@@ -1,0 +1,2 @@
+Prometheus告警规则编写规范
+告警表达式必须包含for持续时间窗口与清晰的summary/runbook_url注解，禁止无持续期的瞬时抖动告警。

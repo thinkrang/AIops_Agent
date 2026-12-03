@@ -1,0 +1,5 @@
+Kubernetes服务标准回滚SOP
+
+1. 回滚操作仅回退至prev_version，不支持跨三个以上大版本直接回退。
+2. 回滚前必须核对镜像摘要与ConfigMap版本是否兼容。
+3. 回滚命令由ChangeOps执行网关幂等下发，携带ticket_id作为唯一幂等键。

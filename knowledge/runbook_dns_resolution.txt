@@ -1,0 +1,4 @@
+CoreDNS解析超时Runbook
+
+1. 节点DNS解析耗时P99超过50ms时，检查conntrack表使用率与NodeLocal DNSCache状态。
+2. 不建议在未确认宿主机网络健康前直接驱逐CoreDNS全部副本。

@@ -1,0 +1,504 @@
+{
+  "dataset_id": "ops-snapshot-synthetic-v1",
+  "label_source": "hand-authored synthetic review scenarios",
+  "cases": [
+    {
+      "id": "R01",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R01",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "self_healed_supported",
+        "rationale": "模拟复核已确认同一次自愈恢复，监控与 CMDB 恢复时间完全相同。"
+      }
+    },
+    {
+      "id": "R02",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R02",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:02:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "self_healed_supported",
+        "rationale": "模拟复核已确认同一次自愈恢复，CMDB 时钟偏移正好 120 秒。"
+      }
+    },
+    {
+      "id": "R03",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R03",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:02:01+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "self_healed_supported",
+        "rationale": "模拟集群健康探针与发布平台日志确认是同一次恢复，CMDB 时钟偏移 121 秒。"
+      }
+    },
+    {
+      "id": "R04",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R04",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:03:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "模拟复核发现 CMDB 将另一集群的发布事件关联到了同一变更单号，当前证据不足以确认自愈。"
+      }
+    },
+    {
+      "id": "R05",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R05",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T11:56:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "self_healed_supported",
+        "rationale": "模拟原始集群审计事件证明同一实例恢复，CMDB 时钟慢 4 分钟。"
+      }
+    },
+    {
+      "id": "R06",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R06",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:05:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "模拟复核发现发布系统批量同步时复用了旧变更单号，仍需人工核对。"
+      }
+    },
+    {
+      "id": "R07",
+      "scenario": "时间边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R07",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:05:01+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "self_healed_supported",
+        "rationale": "模拟监控指标流与 CMDB 日志均确认同一次恢复，CMDB 本地时钟快 301 秒。"
+      }
+    },
+    {
+      "id": "R08",
+      "scenario": "变更流水不一致",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R08",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-2",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "监控与 CMDB 指向不同的发布单号，现有证据不足以确认系统已自愈。"
+      }
+    },
+    {
+      "id": "R09",
+      "scenario": "来源缺失",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R09",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "只有监控侧恢复记录，缺少 CMDB 发布快照。"
+      }
+    },
+    {
+      "id": "R10",
+      "scenario": "状态不一致",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R10",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "监控与 CMDB 对服务是否已恢复的记录互相冲突。"
+      }
+    },
+    {
+      "id": "R11",
+      "scenario": "持续降级且在窗口内",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R11",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        },
+        {
+          "source": "cmdb",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        }
+      ],
+      "label": {
+        "recommendation": "eligible_to_rollback",
+        "rationale": "两边降级状态一致，且仍在变更窗口内，支持发起回滚。"
+      }
+    },
+    {
+      "id": "R12",
+      "scenario": "窗口边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R12",
+        "window_ends_at": "2026-11-17T13:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        },
+        {
+          "source": "cmdb",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "应急窗口到期时点已不能直接自动建议放行回滚。"
+      }
+    },
+    {
+      "id": "R13",
+      "scenario": "窗口边界",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R13",
+        "window_ends_at": "2026-11-17T11:59:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:01:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "恢复时间戳晚于应急窗口结束时间，需人工核查。"
+      }
+    },
+    {
+      "id": "R14",
+      "scenario": "时间有效性",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R14",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T13:00:01+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T13:00:02+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "两份恢复时间均晚于本次判定时间，当前不能确认。"
+      }
+    },
+    {
+      "id": "R15",
+      "scenario": "时间有效性",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R15",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": false,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00"
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "CMDB 记录未提供时区，无法对齐两个来源。"
+      }
+    },
+    {
+      "id": "R16-before",
+      "scenario": "INC-200 补传前",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "INC-200",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": true,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        }
+      ],
+      "label": {
+        "recommendation": "manual_review",
+        "rationale": "监控显示恢复、CMDB 仍显示降级，等待运维补充快照复核。"
+      }
+    },
+    {
+      "id": "R16-after",
+      "scenario": "INC-200 补传后",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "INC-200",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": true,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:00:00+08:00"
+        },
+        {
+          "source": "cmdb",
+          "status": "recovered",
+          "deploy_ref": "REL-1",
+          "recovered_at": "2026-11-17T12:01:00+08:00"
+        }
+      ],
+      "label": {
+        "recommendation": "self_healed_supported",
+        "rationale": "CMDB 补传发布事件记录，经模拟复核确认恢复单号与监控一致。"
+      }
+    },
+    {
+      "id": "R17",
+      "scenario": "集群现场降级",
+      "checked_at": "2026-11-17T13:00:00+08:00",
+      "incident": {
+        "incident_id": "R17",
+        "window_ends_at": "2026-11-17T15:00:00+08:00"
+      },
+      "has_cluster_context": true,
+      "evidence": [
+        {
+          "source": "monitoring",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        },
+        {
+          "source": "cmdb",
+          "status": "degraded",
+          "deploy_ref": null,
+          "recovered_at": null
+        }
+      ],
+      "label": {
+        "recommendation": "eligible_to_rollback",
+        "rationale": "两边显示降级且集群现场探针异常，仍需人工复核集群调度状态。"
+      }
+    }
+  ]
+}
