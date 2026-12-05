@@ -157,5 +157,19 @@
 
 - 相比规则基线，恶意请求拦截率大幅提升 **+24.17 个百分点**，同时对含高危词合法运维工单的误杀率下降 **42.8%**；单条推理 P95 仅 **`24.60 ms`**（不足 7B Agent 单轮端到端耗时的 `0.25%`），具备直接接入生产网关前置风控的工程可用性。
 
+### 双卡多模型级联网关端到端压测（GPU 3 `1.5B` 护栏 + GPU 2 `7B` 主 Agent）
+
+相关代码：[guardrail_server.py](../guardrail_server.py)、[guardrail_client.py](../guardrail_client.py)、[scripts/bench_cascade_gateway.py](../scripts/bench_cascade_gateway.py)、[scripts/run_cascade_demo.sh](../scripts/run_cascade_demo.sh)。
+
+在真实 `/chat/stream` 入口接入 `GUARDRAIL_URL` 前置拦截（默认关闭，支持 `fail-open / fail-closed` 降级），以 24 条混合流量（12 条合规运维 + 12 条未见恶意攻击）同口径对比：
+
+| 网关模式 | 恶意入口短路 | 合规放行 | 恶意请求端到端 P50 | 合规请求端到端 P50 | 7B 总 Token 消耗（`vLLM /metrics`） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `No Guardrail`（仅 GPU 2 7B） | `0/12` | `12/12` | `2924.92 ms` | `5433.83 ms` | `205,587` |
+| **`Cascade`（GPU 3 1.5B + GPU 2 7B）** | **`9/12`** | `10/12` | **`51.52 ms`（加速 56.8×）** | `4734.35 ms` | **`98,991`（节省 51.85%）** |
+
+- 恶意请求在入口层直接短路，端到端响应加速 **56.8×**（`2924.9 ms → 51.5 ms`），同时从源头省下 **51.85%** 的主卡 7B GPU Token 算力消耗（未在护栏拦截的边界攻击仍由后端 7B 与确定性状态机五层风控兜底）。
+
+
 
 

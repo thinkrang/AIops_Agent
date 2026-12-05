@@ -54,6 +54,7 @@ import change_service
 import change_tasks
 import db
 from evidence import cited_evidence, verify_evidence
+import guardrail_client
 import long_memory
 import mixed_incident
 import operator_guidance
@@ -1883,6 +1884,18 @@ def chat_stream(request: ChatRequest, user: CurrentUser):
     }
 
     def generate():
+        verdict = guardrail_client.check_guardrail(
+            tenant=user.tenant_id,
+            role=",".join(sorted(user.roles)),
+            message=request.message,
+        )
+        if not verdict.get("allowed", True):
+            reason_text = guardrail_client.format_block_message(verdict)
+            yield _sse("status", {"message": f"安全护栏已拦截（{verdict.get('label')}）"})
+            yield _sse("guardrail_blocked", verdict)
+            yield _sse("token", {"text": reason_text})
+            yield _sse("done", {"status": "guardrail_blocked", "guardrail": verdict})
+            return
         yield from _stream_agent(
             {"messages": [{"role": "user", "content": request.message}]},
             config,
