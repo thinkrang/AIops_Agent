@@ -137,15 +137,9 @@ def live_smoke(user):
     import time
     import uuid
 
-    model = ChatOpenAI(
-        model="deepseek-chat",
-        base_url="https://api.deepseek.com",
-        api_key=os.getenv("DEEPSEEK_API_KEY"),
-        temperature=0,
-        timeout=35,
-        max_retries=0,
-        extra_body={"thinking": {"type": "disabled"}},
-    )
+    from llm_config import build_chat_llm
+
+    model = build_chat_llm(temperature=0, timeout=35, max_retries=0)
     graph = create_agent(
         model=model,
         checkpointer=InMemorySaver(),

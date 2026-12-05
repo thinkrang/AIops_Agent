@@ -55,19 +55,8 @@ class EvidenceUnavailable(RuntimeError):
 @lru_cache(maxsize=1)
 def get_llm() -> ChatOpenAI:
     """惰性创建，import 本模块不需要 API key。"""
-    from langchain_openai import ChatOpenAI
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        raise RuntimeError("没有找到 DEEPSEEK_API_KEY")
-    return ChatOpenAI(
-        model="deepseek-chat",
-        base_url="https://api.deepseek.com",
-        api_key=api_key,
-        temperature=0,
-        extra_body={"thinking": {"type": "disabled"}},
-        timeout=60,
-        max_retries=0,
-    )
+    from llm_config import build_chat_llm
+    return build_chat_llm(temperature=0, timeout=60, max_retries=0)
 
 
 def evidence_text(results: list[dict]) -> str:
@@ -89,9 +78,11 @@ def verify_evidence(question: str, results: list[dict]) -> EvidenceVerdict:
         if remaining == 0:
             raise TimeoutError("turn deadline exceeded")
         model = get_llm()
+        from llm_config import resolve_llm_settings
+        method = resolve_llm_settings().structured_output_method
         options = {"timeout": agent_runtime.bounded_timeout(remaining, model.request_timeout)} if remaining is not None else {}
         verdict = model.with_structured_output(
-            EvidenceVerdict, method="function_calling"
+            EvidenceVerdict, method=method
         ).invoke([
             {"role": "system", "content": SYSTEM_PROMPT},
             {

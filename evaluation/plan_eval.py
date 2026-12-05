@@ -152,15 +152,9 @@ def _run_case(case, variant, root, *, real_model, model_factory):
                 llm = model_factory(user, sid)
                 model_name = "scripted"
             else:
-                llm = ChatOpenAI(
-                    model="deepseek-chat",
-                    base_url="https://api.deepseek.com",
-                    api_key=os.getenv("DEEPSEEK_API_KEY"),
-                    temperature=0,
-                    timeout=35,
-                    max_retries=0,
-                    extra_body={"thinking": {"type": "disabled"}},
-                )
+                from llm_config import build_chat_llm
+
+                llm = build_chat_llm(temperature=0, timeout=35, max_retries=0)
                 model_name = llm.model_name
             common = "你是 AIOps 线上变更管控 Agent。只依工具的真实服务和任务状态处理变更。用户未提供的信息不能编造。咨询不得提交；申请只能待审批，不能自行批准。"
             if variant in {"plan", "fixed"}:

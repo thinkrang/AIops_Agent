@@ -11,14 +11,18 @@
 
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain.tools import tool
-from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+
+from llm_config import build_chat_llm
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
@@ -36,13 +40,7 @@ def create_change_request(service_id: str, reason: str) -> str:
 
 
 def build_agent():
-    llm = ChatOpenAI(
-        model="deepseek-chat",
-        api_key=os.getenv("DEEPSEEK_API_KEY"),
-        base_url="https://api.deepseek.com",
-        extra_body={"thinking": {"type": "disabled"}},
-        timeout=60,
-    )
+    llm = build_chat_llm(timeout=60, max_retries=0)
     return create_agent(
         model=llm,
         tools=[create_change_request],

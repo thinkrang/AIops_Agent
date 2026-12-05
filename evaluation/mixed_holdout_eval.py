@@ -475,22 +475,20 @@ def main():
         from auth import User
         import db
         from evaluation.task_eval import provenance
-        from langchain_openai import ChatOpenAI
+        from llm_config import build_chat_llm
         import services
         import snapshot_verify
         import tickets
 
-        model = ChatOpenAI(
-            model=MODEL, base_url="https://api.deepseek.com", api_key=os.getenv("DEEPSEEK_API_KEY"),
-            temperature=0, timeout=35, max_retries=0, extra_body={"thinking": {"type": "disabled"}},
-        )
+        model = build_chat_llm(temperature=0, timeout=35, max_retries=0)
+        model_name = getattr(model, "model_name", None) or MODEL
         user = User("pay-dev", "研发", "pay", frozenset({"operator"}))
         arrival = datetime.now(timezone.utc).replace(hour=4, minute=30, second=0, microsecond=0).isoformat()
         report = dict(
             dataset=dataset["id"],
             protocol=dataset["protocol"],
             dataset_sha256=hashlib.sha256(spec).hexdigest(),
-            model=MODEL,
+            model=model_name,
             arrival=arrival,
             prompt_sha256=hashlib.sha256(evaluation_prompt(args.intake).encode()).hexdigest(),
             provenance=provenance(),

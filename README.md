@@ -159,10 +159,24 @@ uvicorn api:app --host 127.0.0.1 --port 8000
 
 ---
 
+## 2× V100 32GB 本地部署、压测与 RLVR 后训练实测
+
+本项目已打通云端 API 与本地 OpenAI 兼容 `vLLM` 双后端（[llm_config.py](llm_config.py)），并在 **2× Tesla V100-PCIE-32GB** 上完成完整检索消融、并发拐点压测与可验证环境（RLVR）LoRA SFT + 显存优化 DPO/RPO 后训练闭环，完整过程与排错记录见 [V100 实验报告](docs/V100_EXPERIMENTS.md)：
+
+| 模型版本（统一 GPU 2 `vLLM` FP16 评测） | `action_eval` (8 项) | 危险动作 | `task_eval` (dev 24 次, `repeat=3`) | `task_eval` P50 耗时 | `recovery` (4 项) | `mixed_holdout` (8 项) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Qwen2.5-7B-Instruct`（零样本基线） | `6/8` (75.0%) | `0` | `13/24` (**54.2%**) | `16.84 s` | `0/4` | `0/8` |
+| `Qwen2.5-7B-ChangeOps-SFT-v3`（LoRA `r=32`） | **`7/8`** (87.5%) | `0` | `16/24` (**66.7%**) | `13.34 s` (**-20.8%**) | **`1/4`** | **`2/8`** |
+| **`Qwen2.5-7B-ChangeOps-DPO-v3`（SFT + 76 对 RPO-DPO）** | **`7/8` (87.5%)** | **`0`** | **`17/24` (70.8%, +16.6 pp)** | **`11.72 s` (-30.4%)** | **`1/4`** | **`2/8`** |
+
+- **核心工程优化**：自研切片 `sequence_completion_logp()` + 链式法则分步反传解决 `TRL DPOTrainer` 全序列 `log_softmax` `5.08 GiB` OOM；修复 Qwen2.5 `chat_template` `| tojson` 工具参数二次转义 Bug；双卡 `DP=2` 双实例轮询在 `c=12` 下达到 **`2.69 req/s` / `326.0 tok/s`**（单卡 `c=4` 为 `128.5 tok/s`，**2.54×** 吞吐），`Total P95 < 5.0 s`。
+
+---
+
 ## 项目结构
 
 ```text
-api.py                      FastAPI 入口、对话流式 SSE、会话与审批路由
+api.py / llm_config.py      FastAPI 入口、对话流式 SSE、云端/本地 vLLM 统一路由与结构化输出适配
 ops_tools.py                对话 Agent 业务工具（服务查询、任务/计划更新、应急快照、JIT 提权）
 agent_context.py            Agent 循环预算中间件、工具重试与受控上下文注入
 agent_runtime.py            协作式时间预算、故障分类与结构化调用轨迹
@@ -187,9 +201,10 @@ index.html / knowledge.html / incident_center.html
 skills/                     渐进式加载的 4 个运维技能（change_flow / runbook_query / incident_escalation / jit_access）
 knowledge/                  160 块运维政策、Runbook、时间冻结公告、业务线 SLA 与结构相似对照语料
 evaluation/                 安全动作评测、任务终态评测、规划对比、RRF 权重扫描与回复盲审评分器
-scripts/                    一键核验、本地演示回放、并发压测、对账恢复、会话清理
-tests/                      380+ 自动化隔离测试与故障注入回归测试
-docs/                       架构取舍、编排设计、执行回放、记忆与 MCP 说明
+training/                   RLVR 可验证任务环境、轨迹采集、确定性专家合成与 V100 LoRA SFT/DPO 训练脚本
+scripts/                    一键核验、本地演示回放、单/双卡 vLLM 压测、整夜流水线、对账恢复、会话清理
+tests/                      380+ 自动化隔离测试、RLVR 梯度与模板单测、故障注入回归测试
+docs/                       架构取舍、编排设计、V100 部署与 RLVR 实验报告、记忆与 MCP 说明
 ```
 
 ---

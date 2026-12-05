@@ -21,7 +21,7 @@ KNOWLEDGE_DIR = BASE_DIR / "knowledge"
 VECTOR_DB_DIR = Path(os.getenv("AGENT_VECTOR_DB_DIR", str(BASE_DIR / "vector_db"))).resolve()
 UPLOAD_DIR = Path(os.getenv("AGENT_UPLOAD_DIR", str(BASE_DIR / "uploads"))).resolve()
 index_lock = Lock()
-MODEL_NAME = "BAAI/bge-small-zh-v1.5"
+MODEL_NAME = os.getenv("AGENT_EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5")
 MAX_RETRIEVAL_CANDIDATES = 100
 
 

@@ -73,7 +73,7 @@ BM25_WEIGHT = 0.4
 DEFAULT_STRATEGY = os.getenv("RETRIEVAL_STRATEGY", "hybrid").strip() or "hybrid"
 
 # Reranker 模型（中文场景常用）
-RERANKER_MODEL = "BAAI/bge-reranker-base"
+RERANKER_MODEL = os.getenv("AGENT_RERANKER_MODEL", "BAAI/bge-reranker-base")
 
 _TOKEN_RE = re.compile(r"[\W_]+", re.UNICODE)
 
