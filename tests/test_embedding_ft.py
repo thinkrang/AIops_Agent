@@ -10,6 +10,7 @@ from training.train_embedding import (
     cls_pool_normalize,
     info_nce_with_hard_negatives,
 )
+from training.train_reranker import listwise_rerank_loss, mine_lexical_hard_negatives
 
 
 def test_embedding_pairs_have_zero_overlap_with_eval_dataset():
@@ -33,3 +34,21 @@ def test_info_nce_with_hard_negatives_decreases_when_positive_aligns():
     loss_rand = info_nce_with_hard_negatives(q, pos_rand, hard_neg, temperature=0.05)
     loss_aligned = info_nce_with_hard_negatives(q, q.clone(), hard_neg, temperature=0.05)
     assert float(loss_aligned) < float(loss_rand)
+
+
+def test_listwise_rerank_loss_prefers_positive_highest_logit():
+    good = torch.tensor([[5.0], [0.1], [-1.0], [4.0], [-0.5], [-2.0]])
+    bad = torch.tensor([[-2.0], [3.0], [2.0], [-1.0], [4.0], [1.0]])
+    assert float(listwise_rerank_loss(good, group_size=3)) < float(listwise_rerank_loss(bad, group_size=3))
+
+
+def test_mine_lexical_hard_negatives_excludes_positive():
+    docs = [
+        {"source": "a.txt", "text": "服务编号 001 单副本 QPS 上限 300 并发上限 50"},
+        {"source": "b.txt", "text": "服务编号 002 单副本 QPS 上限 400 并发上限 60"},
+        {"source": "c.txt", "text": "2026版封网窗口审批规范四眼原则"},
+    ]
+    pairs = [{"query": "服务编号 001 的单副本 QPS 上限是多少", "pos_idx": 0}]
+    negs = mine_lexical_hard_negatives(docs, pairs, k=2)
+    assert negs[0][0] == 1
+    assert 0 not in negs[0]

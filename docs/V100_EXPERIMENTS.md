@@ -172,24 +172,27 @@
 
 ---
 
-## 八、运维领域向量检索微调：难负例对比学习（`bge-small-zh-changeops`）
+## 八、两阶段运维 RAG 领域微调：Embedding 对比学习 + Reranker Listwise 精排
 
-相关代码：[training/train_embedding.py](../training/train_embedding.py)、[scripts/run_embedding_ft.sh](../scripts/run_embedding_ft.sh)、[tests/test_embedding_ft.py](../tests/test_embedding_ft.py)。
+相关代码：[training/train_embedding.py](../training/train_embedding.py)、[training/train_reranker.py](../training/train_reranker.py)、[scripts/run_embedding_ft.sh](../scripts/run_embedding_ft.sh)、[scripts/run_reranker_ft.sh](../scripts/run_reranker_ft.sh)、[tests/test_embedding_ft.py](../tests/test_embedding_ft.py)。
 
-针对第二节暴露的检索短板（通用 `bge-small-zh-v1.5` 在含大量相似服务编号与干扰文档的 159 篇 Runbook 语料上纯向量 `R@3` 仅 `78.21%`，拖累默认 `hybrid 0.6:0.4` 至 `85.90%`）：
+针对第二节暴露的检索短板（通用 `bge-small-zh-v1.5` + `bge-reranker-base` 在含大量相似服务编号与干扰文档的 159 篇 Runbook 语料上，`hybrid_rerank` `R@3` 仅 `83.33%`，显著落后于纯 `BM25` 的 `91.03%`）：
 - **零泄漏自监督构造**：直接基于 `knowledge/*.txt` 抽取文档属性与正文片段生成检索 Query-Doc 正样本对，单元测试强制校验与 `evaluation/eval_dataset.py`（全部 78 条评测题与多轮历史）**零交集**。
-- **离线难负例挖掘 + InfoNCE 微调**：先用基座 `bge-small-zh-v1.5` 为每条 Query 检索 Top-3 最易混淆的同结构非正样本（如 `runbook_svc_001` vs `runbook_svc_002`），再叠加 in-batch negatives 执行 InfoNCE 对比学习（GPU 2，4 epochs，batch=32，lr=3e-5，温度 0.05），导出标准 SentenceTransformer 权重 `/data1/models/bge-small-zh-changeops`。
+- **阶段一（召回微调 `bge-small-zh-changeops`）**：用基座 `bge-small-zh-v1.5` 挖掘每条 Query 的 Top-3 难负例，叠加 in-batch negatives 执行 InfoNCE 对比学习（GPU 2，4 epochs，batch=32，lr=3e-5，温度 0.05）。
+- **阶段二（精排微调 `bge-reranker-base-changeops`）**：联合阶段一微调向量模型 Top-K 语义难负例与词法二元组高重叠难负例（共 4 个去重难负例/条，精准对齐线上 `hybrid_retrieval` 送入 CrossEncoder 的候选分布），采用 **Listwise Cross-Entropy**（1 正例 + 4 难负例，GPU 2 AMP FP16，3 epochs，lr=2e-5）微调 `bge-reranker-base`。
 
-### 同口径 78 条评测集微调前后对比（`evaluation.evaluate_rag`）
+### 同口径 78 条评测集两阶段消融对比（`evaluation.evaluate_rag`）
 
-| 检索方案 | 微调前 R@3 | 微调后 R@3 | R@3 提升 | 微调前 Hit@1 | 微调后 Hit@1 | 微调前 MRR@10 | 微调后 MRR@10 | 微调后 P50 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`vector`** | 78.21% | **87.18%** | **+8.97 pp** | 65.38% | **74.36% (+8.98 pp)** | 0.7317 | **0.8132 (+0.0815)** | **8.6 ms** |
-| `bm25`（对照基准） | 91.03% | 91.03% | 0.00 pp | 79.49% | 79.49% | 0.8614 | 0.8614 | 0.6 ms |
-| **`hybrid`（默认 0.6:0.4）** | 85.90% | **91.03%** | **+5.13 pp** | 71.79% | **78.21% (+6.42 pp)** | 0.7885 | **0.8483 (+0.0598)** | 10.8 ms |
-| **`hybrid_rerank`** | 83.33% | **89.74%** | **+6.41 pp** | 75.64% | **76.92% (+1.28 pp)** | 0.8263 | **0.8330 (+0.0067)** | 42.3 ms |
+| 阶段 / 方案 | `vector R@3` | `hybrid R@3` | `hybrid_rerank R@3` | `hybrid_rerank R@5` | `hybrid_rerank Hit@1` | `hybrid_rerank MRR@10` | `hybrid_rerank P50` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0. 通用基座（`bge-small-zh` + `bge-reranker-base`） | 78.21% | 85.90% | 83.33% | 92.31% | 75.64% | 0.8263 | 42.7 ms |
+| 1. 一阶段（仅微调 Embedding） | **87.18%** | **91.03%** | 89.74% | 93.59% | 76.92% | 0.8330 | 42.3 ms |
+| **2. 两阶段（FT Embedding + FT Reranker）** | **87.18%** | **91.03%** | **93.59% (+10.26 pp)** | **96.15% (+3.84 pp)** | **84.62% (+8.98 pp)** | **0.9017 (+0.0754)** | **42.5 ms** |
+| 对照：纯 `bm25`（`jieba` 词法基线） | — | — | 91.03% | 96.15% | 79.49% | 0.8614 | 0.6 ms |
 
-- **关键结论**：在**零额外推理延迟**（`vector P50 = 8.6 ms`）与**零评测集泄露**前提下，难负例对比微调将纯向量 `Recall@3` 拉升 **+8.97 个百分点**（`78.21% → 87.18%`）、`Hit@1` 提升 **+8.98 个百分点**（`65.38% → 74.36%`）；同时将线上默认 `hybrid (0.6:0.4)` 的 `Recall@3` 从 `85.90%` 拉齐至 **`91.03%`**（追平 BM25）、`Recall@5` 从 `85.90%` 升至 **`93.59% (+7.69 pp)`**，完整闭环了此前“向量拖累混合召回”的已知短板。
+- **关键结论**：
+  1. **一阶段召回微调**在零延迟代价下将纯向量 `R@3` 提升 **+8.97 pp**（`78.21% → 87.18%`）、`Hit@1` 提升 **+8.98 pp**（`65.38% → 74.36%`），把默认 `hybrid (0.6:0.4)` `R@3` 从 `85.90%` 拉齐至 **`91.03%`**；但未微调的通用 `bge-reranker-base` 仍会将 `hybrid_rerank` 拖回 `89.74%`。
+  2. **二阶段 Listwise Reranker 微调**彻底打通最后一公里：`hybrid_rerank` 飙升至 **`R@3 = 93.59%`（较基线 +10.26 pp）**、**`Hit@1 = 84.62%`（+8.98 pp）**、**`MRR@10 = 0.9017`（突破 0.90，+0.0754）**，在零推理延迟增量（`42.5 ms`）下**全面反超纯 BM25**（`R@3 +2.56 pp`、`Hit@1 +5.13 pp`、`MRR@10 +0.0403`），跃居全场最优检索策略。
 
 
 
