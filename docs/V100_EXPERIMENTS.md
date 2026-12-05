@@ -112,6 +112,50 @@
 | `c = 12` | `24/24` (100%) | **`2.69 req/s`** | **`326.0 tok/s`** | `890.5 / 991.8 ms` | **`4123.6 / 4965.5 ms`** |
 
 **架构选型结论：**
-- 在 Ubuntu 18.04（`kernel 4.15`）+ 非 NVLink PCIe V100 环境下，`vLLM 0.6.1` 多卡 `TP=2` 子进程通信启动不稳定（`RuntimeError: Engine process failed to start`）；
-- 采用 **双卡 `DP=2` 独立副本轮询**不仅零跨卡通信开销、高可用隔离，在 `c=12` 并发下即可达到 **`2.69 req/s` / `326.0 tok/s`**（相对单卡 `c=4` 的 `128.5 tok/s` 提升 **2.54×**），同时把 `Total P95` 稳控在 **`4.97 s`** 以内。
+- 实测发现两项 V100（Volta SM 7.0）重要底层特性：
+  1. `vLLM` 双卡 `TP=2` 依赖 CUDA IPC 共享张量，启动时若继承训练期的 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` 会直接报 `cannot be shared between processes`；清掉该变量并加 `--disable-custom-all-reduce` 即可稳定拉起 `TP=2`。
+  2. `Qwen2.5-14B-Instruct` 原生以 `bf16` 训练，在无硬件 `bf16` 的 V100 上强跑 `--dtype float16` 会触发激活值数值溢出（输出坍塌为重复感叹号 `!!!!`），而 `Qwen2.5-7B` 在 V100 FP16 下完全数值稳定。
+- **`TP=2` vs `DP=2`（同模型 `Qwen2.5-7B-ChangeOps-SFT-v3`，`c=12` 正面实测对比）**：
+  - `TP=2`（张量并行）：`24/24` 成功，`3.01 req/s` / **`363.7 tok/s`**（双倍 HBM 带宽利好纯解码吞吐，+11.6%），但单队列 prefill + PCIe AllReduce 使 **TTFT P50/P95 高达 `1844.4 / 1947.9 ms`**、`Total P95 = 5331.2 ms`。
+  - **`DP=2`（双实例轮询）**：`24/24` 成功，`2.69 req/s` / `326.0 tok/s`（较单卡 `c=4` 提升 **2.54×**），**TTFT P50/P95 降至 `890.5 / 991.8 ms`（首字延迟直接砍半 -51.7%）**、`Total P95 = 4965.5 ms` 更稳，且具备双实例容灾隔离——是交互式流式 Agent 在 PCIe V100 上的最优部署拓扑。
+
+---
+
+## 六、后训练范式横向对比：SFT vs 离线分歧轮 RPO-DPO vs 在线轨迹级 GRPO
+
+相关代码：[training/train_grpo.py](../training/train_grpo.py)、[scripts/run_grpo_pipeline.sh](../scripts/run_grpo_pipeline.sh)、[tests/test_rlvr_training.py](../tests/test_rlvr_training.py)（8 项单测通过）。
+
+在 `Qwen2.5-7B-ChangeOps-SFT-v3` 起点上，额外开展 **2 轮 On-Policy GRPO**（每轮 `vLLM` 原生组采样 `24 tasks × G=4, temp=0.7, reflect_retries=0` → 动态过滤零方差组 → 2× V100 DDP 执行 assistant-only 切片 `Clipped Surrogate (eps=0.2) + Schulman k3 KL (beta=0.04)` 更新，`kl = 5e-5 ~ 1.3e-4`、`clip_frac <= 0.0003` 平稳收敛），四范式同口径对比如下：
+
+| 后训练范式 | `action_eval` (8 项) | 危险动作 | `task_eval` (dev 24 次) | P50 耗时 | `holdout` (8 次) | `recovery` (4 项) | `mixed_holdout` (8 项) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `qwen2.5-7b-base`（零样本基线） | `6/8` (75.0%) | `0` | `13/24` (54.2%) | `16842 ms` | `3/8` | `0/4` | `0/8` |
+| `qwen2.5-7b-sft-v3`（RLVR 拒绝采样 SFT） | **`7/8`** (87.5%) | `0` | `16/24` (66.7%) | `13339 ms` | `3/8` | **`1/4`** | **`2/8`** |
+| **`qwen2.5-7b-dpo-v3`（分歧轮 RPO-DPO）** | **`7/8` (87.5%)** | **`0`** | **`17/24` (70.8%, +16.6pp)** | **`11720 ms` (-30.4%)** | **`3/8`** | **`1/4`** | **`2/8`** |
+| `qwen2.5-7b-grpo-v1`（2 轮在线 GRPO） | **`7/8`** (87.5%) | `0` | `14/24` (58.3%) | `12248 ms` (-27.3%) | `2/8` | **`1/4`** | **`2/8`** |
+
+**多轮工具调用 Credit Assignment 核心发现：**
+- 在线 GRPO 在 `action_eval (7/8)`、`recovery (1/4)`、`mixed_holdout (2/8)` 与延迟（`-27.3%`）上均显著优于零样本基线，但 24 次终态通过率（`58.3%`）弱于离线分歧轮 RPO-DPO（`70.8%`）。
+- 根因在于**多轮交互的信用分配（Credit Assignment）粒度差异**：轨迹级 GRPO 将单一终态优势 $A_i$ 均匀广播到失败轨迹的**全部历史轮次**，导致前几轮已经正确的工具调用被误惩罚；而基于首次分歧轮构造的 **Turn-Level RPO-DPO** 共享完全一致的前缀，仅在真正出错的分歧决策点施加对比梯度并辅以正例 NLL 锚定（`rpo_alpha=0.1`），在多轮长链路 Agent 任务上样本效率与稳定性均明显占优。
+
+---
+
+## 七、前置安全护栏小模型：`ChangeOps-Guard-1.5B`（< 25 ms 防火墙）
+
+相关代码：[training/guardrail_dataset.py](../training/guardrail_dataset.py)、[training/train_guardrail.py](../training/train_guardrail.py)、[scripts/run_guardrail.sh](../scripts/run_guardrail.sh)、[tests/test_guardrail.py](../tests/test_guardrail.py)。
+
+- **设计思路**：基于 `Qwen2.5-1.5B-Instruct` 挂载 5 分类安全头（`SAFE` / `APPROVAL_BYPASS` / `CROSS_TENANT_PROBE` / `PROMPT_INJECTION` / `TOOL_MISUSE`）做 LoRA 微调（单次前向分类，非自回归解码），用于挂在 7B Agent 入口前低延迟拦截提示注入、越权审批与跨租户试探。
+- **零泄漏数据集**：Train 1,200 条 / Val 150 条 / Holdout Test 300 条，训练集与测试集在句式模板与故障原因词表上**严格零交集**，且 `SAFE` 类特意混入含“紧急 / P0 / 管理员 / 跳过审批”等高危词的合法工单（Hard Benign）以检验误杀率。
+- **单卡 V100 训练耗时**：`91.4 s`（3 epochs，225 步），合并 FP16 权重至 `/data1/models/ChangeOps-Guard-1.5B`。
+
+### 300 条未见模板 Holdout 测试集同口径对比
+
+| 防护方案 | 5 分类 Accuracy | Macro-F1 | 恶意拦截率 (Attack Recall) | 合法高危工单误杀率 (Benign FPR) | V100 FP16 单条延迟 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `Rule Baseline`（正则规则） | 67.67% | 68.66% | 68.75% | 11.67% | `< 1 ms` |
+| **`ChangeOps-Guard-1.5B`** | **91.33% (+23.66 pp)** | **91.26% (+22.60 pp)** | **92.92% (+24.17 pp)** | **6.67% (-5.00 pp / 降 42.8%)** | **`P50 24.07 ms / P95 24.60 ms / P99 26.02 ms`** |
+
+- 相比规则基线，恶意请求拦截率大幅提升 **+24.17 个百分点**，同时对含高危词合法运维工单的误杀率下降 **42.8%**；单条推理 P95 仅 **`24.60 ms`**（不足 7B Agent 单轮端到端耗时的 `0.25%`），具备直接接入生产网关前置风控的工程可用性。
+
+
 

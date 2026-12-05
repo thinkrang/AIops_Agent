@@ -72,11 +72,12 @@ start_vllm_tp2() {
   local model_path="$2"
   local served_name="$3"
   local log_file="$4"
+  env -u PYTORCH_CUDA_ALLOC_CONF \
   CUDA_VISIBLE_DEVICES="2,3" VLLM_ATTENTION_BACKEND=XFORMERS NCCL_IB_DISABLE=1 \
   "$VLLM_PY" -m vllm.entrypoints.openai.api_server \
     --model "$model_path" \
     --served-model-name "$served_name" \
-    --tensor-parallel-size 2 \
+    --tensor-parallel-size 2 --disable-custom-all-reduce \
     --host 127.0.0.1 --port "$port" --dtype float16 \
     --gpu-memory-utilization 0.88 --max-model-len 8192 \
     --enable-auto-tool-choice --tool-call-parser hermes \

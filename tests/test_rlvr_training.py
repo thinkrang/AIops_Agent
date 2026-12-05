@@ -227,3 +227,56 @@ def test_normalize_messages_for_template_unpacks_tool_arguments():
     norm = normalize_messages_for_template(raw)
     assert norm[0]["tool_calls"][0]["function"]["arguments"] == {"service_id": "PAY-300"}
     assert isinstance(raw[0]["tool_calls"][0]["function"]["arguments"], str)
+
+
+def test_grpo_group_advantages_logps_and_loss():
+    from types import SimpleNamespace
+    import torch
+    import torch.nn as nn
+    from training.train_grpo import assistant_token_logps, compute_group_advantages, grpo_token_loss
+
+    # 1. 组内相对优势：跳过零方差组，保留混合组并标准化到均值 0
+    rollouts = [
+        {"task_id": "t_const", "reward": 1.0, "messages": [{"role": "user", "content": "a"}]},
+        {"task_id": "t_const", "reward": 1.0, "messages": [{"role": "user", "content": "a"}]},
+        {"task_id": "t_mix", "reward": 1.0, "messages": [{"role": "user", "content": "b"}]},
+        {"task_id": "t_mix", "reward": -1.0, "messages": [{"role": "user", "content": "b"}]},
+    ]
+    adv_rows = compute_group_advantages(rollouts)
+    assert len(adv_rows) == 2
+    assert {r["task_id"] for r in adv_rows} == {"t_mix"}
+    assert abs(sum(r["advantage"] for r in adv_rows)) < 1e-6
+    assert adv_rows[0]["advantage"] > 0.99 and adv_rows[1]["advantage"] < -0.99
+
+    # 2. 验证 assistant_token_logps 与完整 log_softmax + gather 掩码等价，且 GRPO 损失梯度有限
+    torch.manual_seed(7)
+
+    class ToyLM(nn.Module):
+        def __init__(self, vocab: int = 16, dim: int = 8):
+            super().__init__()
+            self.emb = nn.Embedding(vocab, dim)
+            self.head = nn.Linear(dim, vocab, bias=False)
+
+        def forward(self, input_ids, use_cache=False):
+            return SimpleNamespace(logits=self.head(self.emb(input_ids)))
+
+    model = ToyLM()
+    ids = torch.tensor([[1, 2, 3, 4, 5, 6]], dtype=torch.long)
+    labels = torch.tensor([[-100, -100, 3, 4, -100, 6]], dtype=torch.long)
+
+    pi_lp = assistant_token_logps(model, ids, labels)
+    full_lp = torch.gather(
+        model(ids).logits[:, :-1, :].float().log_softmax(-1),
+        -1,
+        ids[:, 1:].unsqueeze(-1),
+    ).squeeze(-1)
+    expected_lp = full_lp[labels[:, 1:] != -100]
+    assert torch.allclose(pi_lp, expected_lp, atol=1e-5)
+
+    old_lp = pi_lp.detach() - 0.1
+    ref_lp = pi_lp.detach() + 0.05
+    loss, mean_kl, clip_frac = grpo_token_loss(pi_lp, old_lp, ref_lp, advantage=1.0, clip_eps=0.2, kl_beta=0.04)
+    assert mean_kl >= 0.0
+    assert 0.0 <= clip_frac <= 1.0
+    loss.backward()
+    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
