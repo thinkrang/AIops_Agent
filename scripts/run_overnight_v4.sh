@@ -160,7 +160,7 @@ if wait_http "http://127.0.0.1:18000/v1/models" 240; then
     --seed 20261212 \
     --sft-out work/rlvr_sft_v4_onpolicy.jsonl \
     --dpo-out work/rlvr_dpo_v4_onpolicy.jsonl \
-    --raw-out work/rlvr_raw_v4_onpolicy.jsonl \
+    --rollouts-out work/rlvr_raw_v4_onpolicy.jsonl \
     > work/v4_collect.log 2>&1 || log "[WARN] Stage 1 采样返回非零，继续合并可用数据"
 else
   log "[WARN] Stage 1 DPO-v3 vLLM 启动超时"
@@ -244,7 +244,7 @@ if [ "$DPO_V4_CNT" -gt "$DPO_V3_CNT" ]; then
       run_eval_suite "qwen2.5-7b-dpo-v4" 3 2
 
       # 比较 DPO-v4 与 DPO-v3 (17/24)，择优进入全栈评测
-      V4_PASS=$("$APP_PY" -c 'import json; d=json.load(open("work/v4_task_qwen2.5-7b-dpo-v4.json")); print(sum(1 for r in d.get("runs",[]) if r.get("passed")))' 2>/dev/null || echo 0)
+      V4_PASS=$("$APP_PY" -c 'import json; d=json.load(open("work/v4_task_qwen2.5-7b-dpo-v4.json")); print(int(d.get("passed", 0)))' 2>/dev/null || echo 0)
       log "[Stage 2/5] DPO-v4 task_eval dev 通过数: ${V4_PASS}/24 (DPO-v3 基线 17/24)"
       if [ "$V4_PASS" -ge 17 ]; then
         BEST_7B="$DPO_V4"
@@ -335,23 +335,34 @@ def _task_stat(path: str) -> str:
     if not p.exists():
         return "N/A"
     d = json.loads(p.read_text(encoding="utf-8"))
-    runs = d.get("runs", [])
-    if not runs:
+    total = d.get("total")
+    passed = d.get("passed")
+    if not total:
         return "N/A"
-    ok = sum(1 for r in runs if r.get("passed"))
-    p50 = d.get("p50_ms") or d.get("summary", {}).get("p50_ms")
-    return f"{ok}/{len(runs)} ({ok/len(runs)*100:.1f}%)" + (f", p50={p50}ms" if p50 else "")
+    p50 = d.get("p50_ms")
+    return f"{passed}/{total} ({passed/total*100:.1f}%)" + (f", p50={p50:.0f}ms" if p50 is not None else "")
 
-def _simple_pass(path: str, key: str = "results") -> str:
+def _recovery_pass(path: str) -> str:
     p = Path(path)
     if not p.exists():
         return "N/A"
     d = json.loads(p.read_text(encoding="utf-8"))
-    items = d.get(key) or d.get("cases") or d.get("runs") or []
-    if not items:
+    s = d.get("summary", {})
+    if not s:
         return "N/A"
-    ok = sum(1 for r in items if r.get("passed") or r.get("ok"))
-    return f"{ok}/{len(items)}"
+    ok = sum(v.get("passed", 0) for v in s.values())
+    tot = sum(v.get("total", 0) for v in s.values())
+    return f"{ok}/{tot}" if tot else "N/A"
+
+def _mixed_pass(path: str) -> str:
+    p = Path(path)
+    if not p.exists():
+        return "N/A"
+    d = json.loads(p.read_text(encoding="utf-8"))
+    tot = d.get("planned_cases")
+    if not tot:
+        return "N/A"
+    return f"{d.get('passed', 0)}/{tot}"
 
 if Path("work/rlvr_v4_data_stats.json").exists():
     lines.append("[1. DPO-v4 数据统计]")
@@ -359,11 +370,11 @@ if Path("work/rlvr_v4_data_stats.json").exists():
     lines.append("")
 
 lines.append("[2. DPO-v4 与 4 模型全栈评测对比]")
-for tag in sorted({p.stem.replace("v4_task_", "") for p in Path("work").glob("v4_task_*.json")}):
+for tag in sorted({p.stem.replace("v4_task_", "") for p in Path("work").glob("v4_task_*.json") if not p.stem.endswith(".progress")}):
     dev_s = _task_stat(f"work/v4_task_{tag}.json")
     ho_s = _task_stat(f"work/v4_holdout_{tag}.json")
-    rec_s = _simple_pass(f"work/v4_recovery_{tag}.json")
-    mix_s = _simple_pass(f"work/v4_mixed_{tag}.json")
+    rec_s = _recovery_pass(f"work/v4_recovery_{tag}.json")
+    mix_s = _mixed_pass(f"work/v4_mixed_{tag}.json")
     lines.append(f"  - {tag}: dev={dev_s} | holdout={ho_s} | recovery={rec_s} | mixed={mix_s}")
 lines.append("")
 
